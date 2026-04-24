@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Akıllı Geri Dönüşüm İstasyonu</title>
+    <!-- Modern ve temiz bir görünüm için Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- Yapay Zeka görüntü işleme modeli için ml5.js kütüphanesi -->
+    <script src="https://unpkg.com/ml5@latest/dist/ml5.min.js"></script>
+    <style>
+        /* Renk Paleti ve Genel Ayarlar */
+        :root {
+            --primary-green: #2ecc71;
+            --dark-green: #27ae60;
+            --bg-gradient: linear-gradient(135deg, #f6fffa 0%, #d4f0df 100%);
+            /* Kutu Renkleri */
+            --paper-color: #3498db;   /* Mavi - Kağıt */
+            --paper-dark: #2980b9;
+            --plastic-color: #f1c40f; /* Sarı - Plastik */
+            --plastic-dark: #f39c12;
+            --metal-color: #95a5a6;   /* Gri - Metal */
+            --metal-dark: #7f8c8d;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Outfit', sans-serif;
+            background: var(--bg-gradient);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: #333;
+            overflow-x: hidden;
+        }
+
+        /* Üst Başlık Alanı */
+        header {
+            margin-top: 40px;
+            text-align: center;
+        }
+
+        header h1 {
+            font-size: 2.5rem;
+            color: var(--dark-green);
+            margin: 0;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+        }
+
+        header p {
+            font-size: 1.2rem;
+            color: #555;
+            margin-top: 10px;
+            font-weight: 400;
+        }
+
+        /* Ana İçerik Konteyneri (Glassmorphism Tasarım) */
+        .main-container {
+            margin-top: 30px;
+            background: rgba(255, 255, 255, 0.45);
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            border-radius: 24px;
+            padding: 40px;
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.08);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 50px;
+            max-width: 900px;
+            width: 90%;
+        }
+
+        /* Kamera Görüntü Alanı */
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+            background: #000;
+            border: 4px solid white;
+        }
+
+        video {
+            width: 100%;
+            display: block;
+            transform: scaleX(-1); /* Ayna efekti için görüntüyü ters çevir */
+            object-fit: cover;
+        }
+
+        /* Bildirim Çubuğu (Algılanan Nesne) */
+        .notification {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 12px 24px;
+            border-radius: 50px;
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: #2c3e50;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.2);
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            opacity: 0;
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            white-space: nowrap;
+        }
+
+        /* Bildirim aktif olduğunda görünecek class */
+        .notification.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        /* Bildirim yanındaki küçük yeşil yanan nokta */
+        .notification-icon {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--primary-green);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(46, 204, 113, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0); }
+        }
+
+        /* Sistem Durum Bildirgesi (Sol Üst) */
+        .status-bar {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.6);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            backdrop-filter: blur(5px);
+            font-weight: 300;
+            z-index: 10;
+            transition: background 0.3s ease;
+        }
+
+        /* Geri Dönüşüm Kutuları Alanı */
+        .bins-container {
+            display: flex;
+            justify-content: center;
+            gap: 60px;
+            width: 100%;
+            flex-wrap: wrap;
+        }
+
+        /* Kutu Dış Konteyneri */
+        .bin-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            perspective: 1000px; /* 3D derinlik efekti için */
+        }
+
+        /* Kutunun Kendisi */
+        .bin {
+            width: 140px;
+            height: 180px;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* Kutu Kapağı */
+        .bin-lid {
+            width: 150px;
+            height: 25px;
+            border-radius: 8px 8px 0 0;
+            transform-origin: 10% 90%; /* Kapağın sol alt köşeden açılması için menteşe noktası */
+            transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1.2); /* Sıçrama (bounce) efekti eklenmiş yumuşak geçiş */
+            position: relative;
+            z-index: 2;
+            box-shadow: 0 -2px 10px rgba(0,0,0,0.15);
+        }
+
+        /* Kapak Tutacağı */
+        .bin-lid::after {
+            content: '';
+            position: absolute;
+            top: -8px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 40px;
+            height: 8px;
+            background: rgba(255,255,255,0.5);
+            border-radius: 5px 5px 0 0;
+        }
+
+        /* Kutu Gövdesi */
+        .bin-body {
+            width: 130px;
+            height: 155px;
+            border-radius: 0 0 15px 15px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            box-shadow: inset -10px -10px 20px rgba(0,0,0,0.1), 5px 10px 15px rgba(0,0,0,0.1);
+            position: relative;
+            z-index: 1;
+            overflow: hidden;
+            transition: filter 0.3s ease;
+        }
+
+        /* Kutu Üzerindeki Geri Dönüşüm İkonu */
+        .recycle-icon {
+            font-size: 3.5rem;
+            opacity: 0.25;
+            margin-bottom: 5px;
+            color: #fff;
+        }
+
+        /* Kutu Etiketi (Kâğıt, Plastik, Metal) */
+        .bin-label {
+            color: white;
+            font-weight: 800;
+            font-size: 1.3rem;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            text-shadow: 1px 1px 3px rgba(0,0,0,0.3);
+        }
+
+        /* --- Kutu Renklendirmeleri --- */
+        /* Kâğıt (Mavi) */
+        .bin-wrapper.paper .bin-lid { background: var(--paper-color); }
+        .bin-wrapper.paper .bin-body { background: linear-gradient(145deg, var(--paper-color), var(--paper-dark)); }
+        
+        /* Plastik (Sarı) */
+        .bin-wrapper.plastic .bin-lid { background: var(--plastic-color); }
+        .bin-wrapper.plastic .bin-body { background: linear-gradient(145deg, var(--plastic-color), var(--plastic-dark)); }
+        
+        /* Metal (Gri) */
+        .bin-wrapper.metal .bin-lid { background: var(--metal-color); }
+        .bin-wrapper.metal .bin-body { background: linear-gradient(145deg, var(--metal-color), var(--metal-dark)); }
+
+        /* --- Animasyon (Kutu Açılma Durumu) --- */
+        /* Kutuya 'open' class'ı eklendiğinde kapak döner */
+        .bin-wrapper.open .bin-lid {
+            transform: rotate(-65deg) translateY(-5px) translateX(-5px);
+        }
+        
+        /* Açıldığında gövde biraz daha parlak görünür */
+        .bin-wrapper.open .bin-body {
+            filter: brightness(1.15);
+        }
+
+        /* Alt Bilgi */
+        footer {
+            margin-top: auto;
+            padding: 20px;
+            text-align: center;
+            color: #7f8c8d;
+            font-size: 0.9rem;
+        }
+
+        /* Mobil Cihazlar İçin Duyarlı Tasarım (Responsive) */
+        @media (max-width: 600px) {
+            .bins-container {
+                gap: 20px;
+            }
+            .bin {
+                width: 100px;
+                height: 130px;
+            }
+            .bin-lid {
+                width: 110px;
+                height: 18px;
+            }
+            .bin-body {
+                width: 90px;
+                height: 112px;
+            }
+            .bin-label {
+                font-size: 1rem;
+            }
+            .recycle-icon {
+                font-size: 2rem;
+            }
+            header h1 {
+                font-size: 1.8rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Başlık Alanı -->
+    <header>
+        <h1>Akıllı Geri Dönüşüm İstasyonu</h1>
+        <p>TÜBİTAK Bilim Fuarı - Yapay Zekâ Destekli Atık Sınıflandırma</p>
+    </header>
+
+    <!-- Ana Uygulama Alanı -->
+    <div class="main-container">
+        
+        <!-- Kamera Alanı -->
+        <div class="video-wrapper">
+            <div id="status-bar" class="status-bar">Kamera İzni Bekleniyor...</div>
+            <video id="webcam" autoplay playsinline muted></video>
+            
+            <!-- Bildirim Pop-up'ı -->
+            <div id="notification" class="notification">
+                <div class="notification-icon"></div>
+                <span id="notification-text">Nesne Algılanıyor...</span>
+            </div>
+        </div>
+
+        <!-- Dijital Geri Dönüşüm Kutuları -->
+        <div class="bins-container">
+            <!-- Kâğıt Kutusu (Mavi) -->
+            <div class="bin-wrapper paper" id="bin-paper">
+                <div class="bin">
+                    <div class="bin-lid"></div>
+                    <div class="bin-body">
+                        <div class="recycle-icon">♻️</div>
+                        <div class="bin-label">Kâğıt</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Plastik Kutusu (Sarı) -->
+            <div class="bin-wrapper plastic" id="bin-plastic">
+                <div class="bin">
+                    <div class="bin-lid"></div>
+                    <div class="bin-body">
+                        <div class="recycle-icon">♻️</div>
+                        <div class="bin-label">Plastik</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Metal Kutusu (Gri) -->
+            <div class="bin-wrapper metal" id="bin-metal">
+                <div class="bin">
+                    <div class="bin-lid"></div>
+                    <div class="bin-body">
+                        <div class="recycle-icon">♻️</div>
+                        <div class="bin-label">Metal</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Alt Bilgi (Footer) -->
+    <footer>
+        &copy; 2026 Doğa Dostu Teknoloji - TÜBİTAK Proje Prototipi
+    </footer>
+
+    <!-- JavaScript Mantığı -->
+    <script>
+        // DOM Elementlerini Seçme
+        const video = document.getElementById('webcam');
+        const statusBar = document.getElementById('status-bar');
+        const notification = document.getElementById('notification');
+        const notificationText = document.getElementById('notification-text');
+        
+        // Yapay zeka modeli ve durum değişkenleri
+        let classifier;
+        let isProcessing = false; // Bir kutu açıkken diğer algılamaları durdurmak için bayrak
+
+        // Nesne Eşleştirme Sözlüğü (MobileNet İngilizce etiketlerini Türkçe kategorilere bağlar)
+        const itemDictionary = {
+            // Kâğıt Kategorisi
+            'paper': { category: 'Kâğıt', id: 'bin-paper' },
+            'book': { category: 'Kâğıt', id: 'bin-paper' },
+            'envelope': { category: 'Kâğıt', id: 'bin-paper' },
+            'tissue': { category: 'Kâğıt', id: 'bin-paper' },
+            'carton': { category: 'Kâğıt', id: 'bin-paper' },
+            'cardboard': { category: 'Kâğıt', id: 'bin-paper' },
+            'comic book': { category: 'Kâğıt', id: 'bin-paper' },
+            'packet': { category: 'Kâğıt', id: 'bin-paper' },
+            
+            // Plastik Kategorisi
+            'water bottle': { category: 'Plastik', id: 'bin-plastic' },
+            'cup': { category: 'Plastik', id: 'bin-plastic' },
+            'plastic': { category: 'Plastik', id: 'bin-plastic' },
+            'water jug': { category: 'Plastik', id: 'bin-plastic' },
+            'pop bottle': { category: 'Plastik', id: 'bin-plastic' },
+            'pill bottle': { category: 'Plastik', id: 'bin-plastic' },
+            'measuring cup': { category: 'Plastik', id: 'bin-plastic' },
+            'nipple': { category: 'Plastik', id: 'bin-plastic' }, // Bazen pet şişeleri böyle algılayabiliyor
+            
+            // Metal Kategorisi
+            'can': { category: 'Metal', id: 'bin-metal' },
+            'tin': { category: 'Metal', id: 'bin-metal' },
+            'beer can': { category: 'Metal', id: 'bin-metal' },
+            'pop can': { category: 'Metal', id: 'bin-metal' },
+            'milk can': { category: 'Metal', id: 'bin-metal' },
+            'pot': { category: 'Metal', id: 'bin-metal' }
+        };
+
+        // Algılanan İngilizce etiketleri kullanıcı dostu Türkçe kelimelere çevirme haritası
+        const translationMap = {
+            'water bottle': 'Plastik Şişe',
+            'cup': 'Plastik Bardak',
+            'can': 'Metal Kutu',
+            'pop can': 'Kutu İçecek',
+            'beer can': 'Kutu İçecek',
+            'paper': 'Kâğıt',
+            'book': 'Kitap',
+            'comic book': 'Dergi / Kitap',
+            'envelope': 'Zarf',
+            'carton': 'Karton Kutu',
+            'packet': 'Paket',
+            'water jug': 'Su Damacanası / Sürahi',
+            'pop bottle': 'Gazlı İçecek Şişesi'
+        };
+
+        // İngilizce etiketi Türkçeye çeviren yardımcı fonksiyon
+        function translateLabel(label) {
+            if (translationMap[label]) return translationMap[label];
+            // Eğer haritada yoksa baş harfini büyük yapıp döndür
+            return label.charAt(0).toUpperCase() + label.slice(1);
+        }
+
+        // Kamerayı başlatma fonksiyonu
+        async function setupCamera() {
+            try {
+                // Kullanıcıdan web kamerası izni iste
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: 'user' }, 
+                    audio: false 
+                });
+                video.srcObject = stream;
+                return new Promise((resolve) => {
+                    video.onloadedmetadata = () => {
+                        resolve(video);
+                    };
+                });
+            } catch (err) {
+                statusBar.innerText = "Kamera erişim hatası! Lütfen izin verdiğinizden emin olun.";
+                statusBar.style.background = "rgba(231, 76, 60, 0.8)"; // Hata kırmızısı
+                console.error("Kamera açılamadı:", err);
+            }
+        }
+
+        // ml5.js sonuçları içerisinde bizim sözlüğümüzle eşleşen bir nesne var mı diye kontrol eden fonksiyon
+        function findCategory(results) {
+            for (let i = 0; i < results.length; i++) {
+                // Modeller bazen birden fazla tahmin döndürür (örn: "water bottle, bottle")
+                let labels = results[i].label.toLowerCase().split(',');
+                
+                for (let label of labels) {
+                    label = label.trim();
+                    for (let key in itemDictionary) {
+                        // Eğer tahmin bizim anahtar kelimelerimizden birini içeriyorsa eşleşme başarılıdır
+                        if (label.includes(key)) {
+                            return {
+                                ...itemDictionary[key],
+                                confidence: results[i].confidence,
+                                originalLabel: label
+                            };
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        // İlgili kutuyu açan animasyon fonksiyonu
+        function triggerBin(binId, categoryName, objectName, confidence) {
+            isProcessing = true; // Başka nesne algılanmasını geçici olarak durdur
+            
+            // Güven (doğruluk) oranını yüzdelik formata çevir
+            const percentage = Math.round(confidence * 100);
+            
+            // Ekranda bildirimi göster
+            notificationText.innerText = `Algılanan: ${objectName} (%${percentage} Doğruluk)`;
+            notification.classList.add('show');
+            
+            // Hedef kutunun HTML elementini bul ve açılma animasyon sınıfını ekle
+            const targetBin = document.getElementById(binId);
+            targetBin.classList.add('open');
+
+            // 3 saniye sonra kutuyu kapat ve sistemi tekrar dinlemeye al
+            setTimeout(() => {
+                targetBin.classList.remove('open');
+                notification.classList.remove('show');
+                
+                // Kapanma animasyonunun bitmesini (yaklaşık 0.6s) ve ardışık algılamayı önlemek için kısa bir gecikme
+                setTimeout(() => {
+                    isProcessing = false;
+                }, 1000);
+            }, 3000);
+        }
+
+        // Görüntüyü analiz eden ana döngü
+        function classifyVideo() {
+            // Eğer şu anda bir kutu açık değilse analiz yap
+            if (!isProcessing) {
+                classifier.classify(video, (err, results) => {
+                    if (err) {
+                        console.error(err);
+                        return;
+                    }
+
+                    // Eşleşen kategori var mı kontrol et
+                    const match = findCategory(results);
+                    
+                    // Eğer eşleşme bulunduysa ve %20'den fazla bir doğruluk oranına sahipse (MobileNet hassasiyet eşiği)
+                    if (match && match.confidence > 0.20) { 
+                        const translatedObj = translateLabel(match.originalLabel);
+                        triggerBin(match.id, match.category, translatedObj, match.confidence);
+                    }
+                });
+            }
+            
+            // Bir sonraki frame için döngüyü tekrar çağır
+            requestAnimationFrame(classifyVideo);
+        }
+
+        // Uygulamayı başlatan ana fonksiyon
+        async function init() {
+            await setupCamera();
+            video.play();
+            
+            statusBar.innerText = "Yapay Zekâ Modeli Yükleniyor (MobileNet)... Lütfen bekleyin.";
+            
+            // ml5.js Image Classifier'ı MobileNet modeli ile video üzerinden başlat
+            classifier = ml5.imageClassifier('MobileNet', video, () => {
+                statusBar.innerText = "Sistem Hazır! Kameraya bir atık (şişe, kitap, kutu vb.) gösterin.";
+                statusBar.style.background = "rgba(46, 204, 113, 0.8)"; // Hazır olduğunda yeşil yap
+                
+                // Sınıflandırma döngüsünü başlat
+                classifyVideo();
+            });
+        }
+
+        // Sayfa tamamen yüklendiğinde projeyi başlat
+        window.onload = init;
+    </script>
+</body>
+</html>
